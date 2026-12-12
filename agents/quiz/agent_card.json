@@ -1,0 +1,43 @@
+{
+  "name": "Quiz Agent",
+  "description": "Generates quizzes from course material and grades student answers. Reads course content through the LMS MCP server.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "http://127.0.0.1:8001",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["text/plain", "application/json"],
+  "defaultOutputModes": ["text/plain", "application/json"],
+  "skills": [
+    {
+      "id": "generate_quiz",
+      "name": "Generate quiz",
+      "description": "Build a quiz on a course concept using LMS course data.",
+      "tags": ["quiz", "generate", "assessment"],
+      "examples": [
+        "Quiz me on photosynthesis",
+        "Make a 5-question quiz on chapter 3"
+      ],
+      "inputModes": ["text/plain"],
+      "outputModes": ["application/json", "text/plain"]
+    },
+    {
+      "id": "grade_quiz",
+      "name": "Grade quiz",
+      "description": "Grade a student's quiz answers against the course material.",
+      "tags": ["quiz", "grade", "assessment"],
+      "examples": [
+        "Grade my answers for the cell-division quiz"
+      ],
+      "inputModes": ["text/plain", "application/json"],
+      "outputModes": ["application/json", "text/plain"]
+    }
+  ]
+}

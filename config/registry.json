@@ -1,0 +1,17 @@
+{
+  "lms_mcp_url": "http://127.0.0.1:8100/mcp",
+  "agents": [
+    {
+      "id": "quiz",
+      "url": "http://127.0.0.1:8001"
+    },
+    {
+      "id": "explainer",
+      "url": "http://127.0.0.1:8002"
+    },
+    {
+      "id": "study_planner",
+      "url": "http://127.0.0.1:8003"
+    }
+  ]
+}

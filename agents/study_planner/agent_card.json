@@ -1,0 +1,32 @@
+{
+  "name": "Study Planner Agent",
+  "description": "Builds a study schedule from course deadlines. Reads deadlines and progress through the LMS MCP server.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "http://127.0.0.1:8003",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain", "application/json"],
+  "skills": [
+    {
+      "id": "build_schedule",
+      "name": "Build study schedule",
+      "description": "Build a study schedule from LMS deadlines and the student's progress.",
+      "tags": ["schedule", "deadlines", "plan"],
+      "examples": [
+        "Plan my week around the Friday essay deadline",
+        "Build a study schedule for the next two weeks"
+      ],
+      "inputModes": ["text/plain"],
+      "outputModes": ["application/json", "text/plain"]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "name": "Explainer Agent",
+  "description": "Explains a course concept at the student's current level. Reads the concept and the student's progress through the LMS MCP server.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "http://127.0.0.1:8002",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "explain_concept",
+      "name": "Explain concept",
+      "description": "Explain one course concept at the student's level, using LMS course data.",
+      "tags": ["explain", "concept", "teach"],
+      "examples": [
+        "Explain mitosis like I am new to biology",
+        "What is a closure in this course?"
+      ],
+      "inputModes": ["text/plain"],
+      "outputModes": ["text/plain"]
+    }
+  ]
+}

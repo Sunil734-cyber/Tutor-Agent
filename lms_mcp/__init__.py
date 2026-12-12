@@ -1,0 +1,1 @@
+"""LMS MCP server package."""
