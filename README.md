@@ -1,93 +1,94 @@
-# Study Tutor (A2A)
+# Study Tutor (A2A + MCP)
 
-The student talks only to the **Tutor**. The Tutor is an A2A **client**. It discovers three specialist A2A **servers**, routes by the skills on their Agent Cards, and consumes their task streams.
+The student talks only to the **Tutor**. The Tutor is an A2A **client** that dynamically discovers three specialist A2A **servers** (`Quiz`, `Explainer`, `Study Planner`), routes student requests by skill ID on their Agent Cards, and consumes their SSE task streams.
 
-Each specialist is one A2A server, matching the server diagram:
+Specialists never call each other. Course outlines, concept details, student progress, and deadlines come exclusively from the **LMS MCP Server** via `shared/lms_client.py`.
+
+---
+
+## Architecture & System Design
 
 ```
-Student
-  │  (chat — not A2A)
+Student (CLI / Web UI)
+  │
   ▼
-Tutor                         A2A client: discovery, skill routing, streaming
-  │  JSON-RPC  +  SSE stream
+Tutor (backend/tutor/)              A2A Client: discovery, skill routing, SSE consumer
+  │  1. GET /.well-known/agent-card.json (via config/registry.json)
+  │  2. POST /  (JSON-RPC: message/stream)
   ▼
-┌─ A2A server (Quiz | Explainer | Study Planner) ─────────────┐
-│  HTTP  →  Protocol handler  →  Task store                   │
-│              ▲                      │                        │
-│              │                      ▼                        │
-│         Event queue  ←  Executor  →  Agent                  │
-│                              │                               │
-│                         LMS MCP client                       │
-└──────────────────────────────────────────────────────────────┘
-                                   │
-                                   ▼
-                            LMS MCP server   (course data)
+┌─ Specialist A2A Servers (a2a-sdk + Starlette + Uvicorn) ──────────┐
+│  Quiz (:8001) | Explainer (:8002) | Study Planner (:8003)         │
+│                                                                   │
+│  HTTP -> JSON-RPC Dispatcher -> DefaultRequestHandler             │
+│     -> InMemoryTaskStore & EventQueue <- AgentExecutor -> Agent   │
+│                                              │                    │
+│                                       shared/lms_client.py (MCP)  │
+└──────────────────────────────────────────────┼────────────────────┘
+                                               ▼
+                                 LMS MCP Server (:8100/mcp)
+                                 (Courses, Progress, Deadlines)
 ```
 
-The SDK owns HTTP, the protocol handler, the task store, and the event queue. The code you write next is the **Executor** and the **Agent** inside each specialist, plus the Tutor's discovery, routing, and stream consumer.
+### Components Implemented
 
-## Who does what
-
-| Process | Role | Protocol | Port |
+| Component | Path | Port | Role |
 | --- | --- | --- | --- |
-| `tutor` | Student-facing client. Discovers cards, picks a skill, streams the task. | A2A client | — |
-| `agents/quiz` | Generates and grades quizzes. | A2A server | 8001 |
-| `agents/explainer` | Explains a concept at the student's level. | A2A server | 8002 |
-| `agents/study_planner` | Builds a schedule from deadlines. | A2A server | 8003 |
-| `lms_mcp` | Course outlines, progress, deadlines. | MCP | 8100 |
+| **LMS MCP Server** | `lms_mcp/server.py` | `8100` | `FastMCP` streamable-HTTP server exposing `list_courses`, `get_course_outline`, `get_concept`, `get_student_progress`, `list_deadlines`. |
+| **LMS MCP Client** | `shared/lms_client.py` | — | `LmsClient` using `streamable_http_client` + `ClientSession` to call `lms_mcp` tools. |
+| **Quiz Agent** | `agents/quiz/` | `8001` | Implements `generate_quiz` and `grade_quiz` skills (`agent.py`, `agent_executor.py`, `__main__.py`). |
+| **Explainer Agent** | `agents/explainer/` | `8002` | Implements `explain_concept` tailored to the student's LMS level (`agent.py`, `agent_executor.py`, `__main__.py`). |
+| **Study Planner Agent** | `agents/study_planner/` | `8003` | Implements `build_schedule` prioritized by LMS deadlines (`agent.py`, `agent_executor.py`, `__main__.py`). |
+| **Tutor Client** | `tutor/` | — | `discovery.py` (live card fetch), `skill_router.py` (token/tag matching), `host.py` (JSON-RPC `message/stream` SSE consumer), `__main__.py` (CLI). |
+| **Tests** | `tests/` | — | `test_discovery.py`, `test_routing.py`, `test_streaming.py` (7/7 passing). |
 
-Specialists do not call each other. Only the Tutor delegates, and only over A2A. Course facts come from the LMS MCP, not from the Tutor inventing them.
+---
 
-## Discovery
+## Request Flow
 
-Each specialist serves its card at `GET /.well-known/agent-card.json`. Checked-in copies live next to each agent as `agent_card.json`. The live card is what the Tutor fetches.
+1. **Discovery**: `tutor/discovery.py` reads `config/registry.json` and fetches `GET /.well-known/agent-card.json` from `:8001`, `:8002`, and `:8003`.
+2. **Skill Routing**: `tutor/skill_router.py` matches the student's message against the discovered Agent Card skills (`generate_quiz`, `grade_quiz`, `explain_concept`, `build_schedule`).
+3. **Streaming Execution**: `tutor/host.py` sends a JSON-RPC `message/stream` request to the selected specialist.
+4. **MCP Grounding & Events**: The specialist's `AgentExecutor` enqueues the initial `Task` (`submitted`), emits a `working` status update, queries `lms_mcp` via `LmsClient`, emits an `artifact-update` with the result, and finishes with a `completed` status update.
 
-Addresses to discover are in `config/registry.json`. Adding a specialist means publishing a card and adding its base URL. The Tutor does not hardcode skill lists.
+---
 
-## Skill routing
+## Steps to Execute
 
-The Tutor matches the student request to a **skill id** on a discovered card, then sends the A2A message to that card's JSON-RPC interface.
+Run all commands from the `backend/` directory using the virtual environment (`backend\.venv`).
 
-| Agent | Skill id | What it is for |
-| --- | --- | --- |
-| Quiz | `generate_quiz` | Build a quiz from LMS course material |
-| Quiz | `grade_quiz` | Grade the student's answers |
-| Explainer | `explain_concept` | Explain one concept at the student's level |
-| Study Planner | `build_schedule` | Build a schedule from LMS deadlines |
-
-## Streaming
-
-Every card sets `capabilities.streaming` to true. A specialist executor pushes status and artifact events onto the event queue. The Tutor reads that stream and shows progress before the task reaches a terminal state.
-
-JSON-RPC methods the servers expose (SDK routes, not hand-rolled):
-
-- `message/send` — one response when the task finishes
-- `message/stream` — server-sent events while the task runs
-- `tasks/get` — read a stored task
-- `tasks/cancel` — cancel via the executor
-
-## What is structure, and what you write next
-
-| Path | Status |
-| --- | --- |
-| `agents/*/agent_card.json` | Contract. Served later by the server entrypoint. |
-| `agents/*/agent.py` | Empty agent. Domain logic goes here. |
-| `agents/*/agent_executor.py` | Empty executor. Bridges the protocol to the agent and the event queue. |
-| `agents/*/__main__.py` | Server wiring point: card routes, JSON-RPC routes, task store, executor. |
-| `tutor/discovery.py` | Fetch cards from the registry. |
-| `tutor/skill_router.py` | Pick a skill from the cards just fetched. |
-| `tutor/host.py` | Send the A2A message and consume the stream. |
-| `lms_mcp/server.py` | MCP tool surface for course data. |
-| `shared/lms_client.py` | Client the specialist agents call. |
-
-## Layout
-
+### 1. Run the Test Suite
+```powershell
+cd backend
+.\.venv\Scripts\pytest.exe -v
 ```
-config/registry.json          base URLs the Tutor discovers
-tutor/                        A2A client
-agents/quiz/                  A2A server
-agents/explainer/             A2A server
-agents/study_planner/         A2A server
-lms_mcp/                      MCP server
-shared/lms_client.py          MCP client used inside each agent
+
+### 2. Run the Full System Locally
+Open separate PowerShell terminals (all in `backend/`) and start the servers in order:
+
+```powershell
+# Terminal 1: LMS MCP Server (port 8100)
+.\.venv\Scripts\python.exe -m lms_mcp.server
+
+# Terminal 2: Quiz Agent (port 8001)
+.\.venv\Scripts\python.exe -m agents.quiz
+
+# Terminal 3: Explainer Agent (port 8002)
+.\.venv\Scripts\python.exe -m agents.explainer
+
+# Terminal 4: Study Planner Agent (port 8003)
+.\.venv\Scripts\python.exe -m agents.study_planner
+
+# Terminal 5: Tutor HTTP gateway for the frontend (port 8000)
+.\.venv\Scripts\python.exe -m tutor.server
+
+# Terminal 6 (optional): Tutor CLI
+.\.venv\Scripts\python.exe -m tutor
 ```
+
+All backend services append runtime logs to `logs\study-tutor.log` under `backend\`.
+The log file is created automatically and is excluded from version control.
+
+### Example Prompts in Tutor CLI
+- `Quiz me on photosynthesis` → routes to `Quiz Agent` (`generate_quiz`)
+- `Explain mitosis like I am new to biology` → routes to `Explainer Agent` (`explain_concept`)
+- `Build a study schedule around my deadlines` → routes to `Study Planner Agent` (`build_schedule`)
