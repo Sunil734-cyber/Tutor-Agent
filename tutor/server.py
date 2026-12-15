@@ -57,25 +57,42 @@ def _format_reply(
         if parsed.get("skill") == "generate_quiz" or skill_id == "generate_quiz":
             answer = f"Here is your {parsed.get('title', 'quiz')}."
             for q in parsed.get("questions", []):
-                choices = q.get("options", [])[:4]
+                options = q.get("options", [])
+                correct_index = q.get("correct_index")
+                if (
+                    not isinstance(options, list)
+                    or type(correct_index) is not int
+                    or not 0 <= correct_index < min(len(options), 4)
+                ):
+                    raise ValueError("Quiz question is missing a valid correct answer index")
+                choices = options[:4]
                 while len(choices) < 4:
                     choices.append("")
                 quiz.append(
                     {
                         "question": q.get("question", ""),
                         "choices": choices,
-                        "correctIndex": 0,
+                        "correctIndex": correct_index,
                         "explanation": "Check your course material in LMS for details.",
                     }
                 )
         elif parsed.get("skill") == "build_schedule" or skill_id == "build_schedule":
-            answer = "Here is your prioritized study plan based on your LMS deadlines."
-            steps = [
-                f"{s.get('task')} ({s.get('course_id')}) — due {s.get('due_date')} [{s.get('allocated_hours')}h, {s.get('priority')}]"
-                for s in parsed.get("schedule", [])
-            ]
-            if steps:
-                study_plan.append({"title": "Upcoming Deadlines Plan", "steps": steps})
+            schedule = parsed.get("schedule", [])
+            answer = parsed.get("summary", "Here is your prioritized study plan.")
+            for item in schedule:
+                if "tasks" in item:
+                    title = item.get("title") or f"Day {item.get('day', '')}"
+                    study_plan.append({"title": title, "steps": item["tasks"]})
+                else:
+                    study_plan.append(
+                        {
+                            "title": f"Session {item.get('session', '')}: {item.get('task', '')}",
+                            "steps": [
+                                f"{item.get('course_id', '')} — due {item.get('due_date', '')} "
+                                f"[{item.get('allocated_hours', 2)}h, {item.get('priority', 'medium')}]"
+                            ],
+                        }
+                    )
         elif parsed.get("skill") == "grade_quiz" or skill_id == "grade_quiz":
             answer = (
                 f"Quiz graded: {parsed.get('correct_count', 0)}/{parsed.get('total', 0)} "

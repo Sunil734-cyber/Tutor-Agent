@@ -37,7 +37,7 @@ class ExplainerAgent:
         ai_model = os.getenv("AI_MODEL", "google/gemma-4-e2b")
         logger.info("Explainer found no LMS match; trying local model=%s", ai_model)
         try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
+            async with httpx.AsyncClient(timeout=60.0) as client:
                 resp = await client.post(
                     f"{ai_url}/chat/completions",
                     json={
